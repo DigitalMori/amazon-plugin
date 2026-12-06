@@ -26,7 +26,7 @@ Settings: `amazon_lwa_client_id`, `amazon_lwa_client_secret`, `amazon_refresh_to
 The client retries 429/5xx with exponential backoff (honouring `Retry-After`), refreshes the LWA token before it expires and on a 401, and never logs or echoes credentials.
 
 ## Gaps in the core port (not changed on purpose)
-- **No order-shipped / status-changed event** for plugins (only `order.created`): shipment confirmation to Amazon is therefore not automatic; staff trigger it (`POST /orders/{id}/shipment` or the back office form) after the label exists.
+- **Automatic shipment confirmation:** the plugin subscribes to the core's `order.status_changed` event; when an Amazon order becomes *shipped* it confirms carrier and tracking to Amazon (once per order). Failures are only logged, never raised into the order flow, and the confirmation runs inside the status-change request. If no tracking exists yet (no label created), nothing is sent: staff can retry with `POST /orders/{id}/shipment` or the back office form.
 - **No stock-reading port for plugins**: stock levels are not pushed to Amazon (Feeds/Listings API not implemented). Imported orders do deduct ZenShop stock, so keep the Amazon listing quantity in sync another way.
 - Not covered: FBA orders, returns/refunds towards Amazon, order cancellations after import, VAT/invoice upload, multiple parcels per shipment, Amazon carrier codes (carrier is sent as `Other` with the carrier name).
 - Prices are stored per unit rounded to the cent, so a line may differ by a cent from the Amazon total.

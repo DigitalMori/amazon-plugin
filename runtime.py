@@ -3,11 +3,11 @@
 import logging
 from typing import Any, Optional
 
-from app.core.collaborators import external_order_importer_for, get_plugin_manager, order_repository_for
+from app.core.collaborators import external_order_importer_for, get_event_bus, get_plugin_manager, order_repository_for
 from app.core.uow import SqlAlchemyUnitOfWork
 from app.plugins.amazon.client import AmazonClient
 from app.plugins.amazon.config import AmazonConfig
-from app.plugins.amazon.errors import AmazonNotConfiguredError
+from app.plugins.amazon.errors import AmazonNotConfiguredError, AmazonOrderNotImportedError, AmazonShipmentError
 from app.plugins.amazon.importer import AmazonOrderImporter, SyncOutcome
 from app.plugins.amazon.mapper import SOURCE
 from app.plugins.amazon.repository import AmazonShipmentRepository, AmazonSyncStateRepository
@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 PLUGIN_ID = "amazon"
 INTERVAL_SECONDS = 900
+STATUS_CHANGED = "order.status_changed"
+SHIPPED = "shipped"
 
 
 def config_of(session: Any) -> AmazonConfig:
@@ -64,3 +66,31 @@ def run_scheduled_import() -> Optional[SyncOutcome]:
             logger.exception("Scheduled Amazon import failed")
             session.rollback()
             return None
+
+
+def on_status_changed(**event: Any) -> None:
+    """Order moved to *shipped*: confirm carrier and tracking to Amazon. Never raises (the order flow must not break)."""
+    if event.get("new_status") != SHIPPED:
+        return
+    try:
+        with SqlAlchemyUnitOfWork() as uow:
+            session = uow.session
+            if not get_plugin_manager().is_enabled(PLUGIN_ID, session=session):
+                return
+            config = config_of(session)
+            if config.configured:
+                confirmer_for(session, config).confirm(int(event["order_id"]))
+    except AmazonOrderNotImportedError:
+        return  # not an Amazon order: nothing to confirm
+    except AmazonShipmentError as exc:
+        logger.warning("Amazon shipment confirmation not sent: %s", exc)
+    except Exception:
+        logger.error("Amazon shipment confirmation crashed", exc_info=True)
+
+
+def subscribe(bus: Optional[Any] = None) -> None:
+    (bus or get_event_bus()).subscribe(STATUS_CHANGED, on_status_changed)
+
+
+def unsubscribe(bus: Optional[Any] = None) -> None:
+    (bus or get_event_bus()).unsubscribe(STATUS_CHANGED, on_status_changed)

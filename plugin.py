@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
+from sqlalchemy.orm import Session
 
 from app.core.background import PeriodicJob
 from app.core.i18n import N_
@@ -21,8 +22,14 @@ class AmazonPlugin(BasePlugin):
     id = "amazon"
     name = "Amazon"
     version = "1.0.0"
-    description = "Import Amazon orders into ZenShop (Selling Partner API) and confirm shipments with tracking to Amazon."
+    description = "Import Amazon orders into ZenShop (Selling Partner API) and confirm shipments with tracking to Amazon automatically when an order ships."
     author = "ZenShop Team"
+
+    def __init__(self) -> None:
+        runtime.subscribe()
+
+    def on_uninstall(self, session: Session) -> None:
+        runtime.unsubscribe()
 
     def get_models(self) -> List[Any]:
         return [AmazonSyncStateORM, AmazonShipmentORM]
