@@ -1,0 +1,57 @@
+{# Amazon: import status and the "Import orders" button. #}
+<div class="space-y-5" id="amzAdmin">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-lg font-semibold text-white flex items-center gap-2"><i class="ti ti-brand-amazon"></i> {{ _('Amazon orders') }}</h1>
+            <p class="text-xs text-slate-400 mt-1">{{ _('Orders paid on Amazon and shipped by you are imported as marketplace orders and take stock from the catalog.') }}</p>
+        </div>
+        <button type="button" id="amzRun" class="px-3 py-2 text-xs rounded-md border border-white/15 text-slate-200 hover:bg-white/5"><i class="ti ti-download"></i> {{ _('Import orders now') }}</button>
+    </div>
+    <div id="amzStats" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+    <div id="amzDetail" class="text-xs text-slate-300 space-y-1"></div>
+    <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+        <label for="amzOrderId" class="text-xs text-slate-400">{{ _('Confirm shipment to Amazon for ZenShop order #') }}</label>
+        <input id="amzOrderId" type="number" min="1" class="w-24 px-2 py-1 text-xs rounded-md bg-transparent border border-white/15 text-slate-200">
+        <button type="button" id="amzShip" class="px-3 py-1.5 text-xs rounded-md border border-white/15 text-slate-200 hover:bg-white/5">{{ _('Confirm shipment') }}</button>
+    </div>
+    <p id="amzNotice" class="text-xs text-slate-300 min-h-[1rem]" role="status"></p>
+</div>
+<script nonce="{{ script_nonce() }}">
+(function amazonAdmin() {
+  var BASE = '/api/v1/plugins/amazon/';
+  var stats = document.getElementById('amzStats'), detail = document.getElementById('amzDetail'), notice = document.getElementById('amzNotice');
+  function card(label, value) {
+    var d = document.createElement('div'); d.className = 'rounded-lg border border-white/10 p-3';
+    var v = document.createElement('div'); v.className = 'text-lg font-semibold text-white'; v.textContent = value;
+    var l = document.createElement('div'); l.className = 'text-[11px] text-slate-400'; l.textContent = label;
+    d.appendChild(v); d.appendChild(l); return d;
+  }
+  function line(text) { var p = document.createElement('p'); p.textContent = text; return p; }
+  function render(s) {
+    if (!s.configured) { stats.replaceChildren(); detail.replaceChildren(line({{ _('Amazon is not configured yet: enter the credentials and a marketplace in the plugin settings.') | tojson }})); return; }
+    if (!s.has_run) { stats.replaceChildren(); detail.replaceChildren(line({{ _('No import has run yet.') | tojson }})); return; }
+    stats.replaceChildren(
+      card({{ _('Imported') | tojson }}, s.imported), card({{ _('Already known') | tojson }}, s.duplicates),
+      card({{ _('Skipped') | tojson }}, s.skipped), card({{ _('Failed') | tojson }}, s.failed));
+    var rows = [line({{ _('Last run') | tojson }} + ': ' + (s.last_run_at || '-') + (s.sandbox ? ' (sandbox)' : ''))];
+    if (s.unmatched_skus && s.unmatched_skus.length) rows.push(line({{ _('Unknown SKUs') | tojson }} + ': ' + s.unmatched_skus.join(', ')));
+    (s.errors || []).forEach(function (e) { rows.push(line(e)); });
+    detail.replaceChildren.apply(detail, rows);
+  }
+  async function load() {
+    var res = await ZenUI.api.request(BASE + 'status');
+    if (res.ok) render(res.data); else notice.textContent = res.message || '';
+  }
+  document.getElementById('amzRun').addEventListener('click', async function () {
+    var res = await ZenUI.api.request(BASE + 'import', { method: 'POST' });
+    if (res.ok) { render(res.data); notice.textContent = res.data.message || ''; } else notice.textContent = res.message || '';
+  });
+  document.getElementById('amzShip').addEventListener('click', async function () {
+    var id = parseInt(document.getElementById('amzOrderId').value, 10);
+    if (!id) return;
+    var res = await ZenUI.api.request(BASE + 'orders/' + id + '/shipment', { method: 'POST' });
+    notice.textContent = res.ok ? {{ _('Shipment confirmed to Amazon.') | tojson }} : (res.message || '');
+  });
+  load();
+})();
+</script>
